@@ -1,5 +1,7 @@
 import os, inspect
-from .util import Basic
+from shutil import which
+from subprocess import run
+from .util import Basic, err
 from .templates import RTMP, PTMP
 from .config import config
 
@@ -20,10 +22,30 @@ class Builder(Basic):
 		os.makedirs(bp)
 
 	def env(self):
-		py = self.config.py
+		py = self.python()
 		vp = self.config.path.venv
 		self.log("env", py, vp)
 		self.out("%s -m venv %s"%(py, vp))
+
+	def uvfind(self, ver):
+		res = run(["uv", "python", "find", ver], capture_output=True, text=True)
+		return res.returncode == 0 and res.stdout.strip()
+
+	# py: an interpreter ("python3", "/usr/bin/python3.12"...) or "uv:VERSION" (eg "uv:3.12"),
+	# for a python that uv finds - or else installs (for deps that don't support the system python)
+	def python(self):
+		py = self.config.py
+		if not py.startswith("uv:"):
+			return py
+		ver = py[3:]
+		which("uv") or err("python(): %s needs uv, which isn't installed"%(py,))
+		found = self.uvfind(ver)
+		if not found:
+			self.log("python", "installing", ver)
+			self.out("uv python install %s"%(ver,))
+			found = self.uvfind(ver) or err("python(): uv couldn't find or install python", ver)
+		self.log("python", py, found)
+		return found
 
 	def deps(self):
 		deps = self.config.deps
